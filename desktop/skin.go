@@ -22,7 +22,7 @@ import (
 var builtinSkin []byte
 
 var sheetNames = []string{
-	"main", "titlebar", "cbuttons", "numbers", "playpaus", "posbar", "monoster", "shufrep", "text", "volume", "balance",
+	"main", "titlebar", "cbuttons", "numbers", "playpaus", "posbar", "monoster", "shufrep", "text", "volume", "balance", "pledit",
 }
 
 type skin struct {

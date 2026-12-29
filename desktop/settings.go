@@ -7,12 +7,17 @@ import (
 )
 
 type settings struct {
-	Skin      string
-	Zoom      float32
-	Placed    bool
-	X, Y      int32
-	Visual    int
-	Remaining bool
+	Skin     string
+	Zoom     float32
+	Placed   bool
+	X, Y     int32
+	HideList bool
+	ListX    int32
+	ListY    int32
+	// The size of the playlist window in skin pixels.
+	ListWidth, ListHeight int
+	Visual                int
+	Remaining             bool
 }
 
 func loadJSON(file string, target any) error {

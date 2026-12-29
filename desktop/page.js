@@ -38,31 +38,57 @@ window.appleamp ??= (() => {
   const BARS = 19, HEIGHT = 16, WAVE = 76;
   const edge = (bar) => 50 * (16000 / 50) ** (bar / BARS);
 
+  const all = async (path, params) => {
+    const size = 100;
+    const load = (offset) => get(path, { limit: size, offset, ...params });
+    const first = await load(0);
+    const pages = [first];
+    const offsets = [];
+    for (let offset = size; offset < (first.meta?.total ?? 0); offset += size) offsets.push(offset);
+    // A few at a time, so Apple does not throttle us.
+    const worker = async () => {
+      while (offsets.length) {
+        const offset = offsets.shift();
+        pages[offset / size] = await load(offset);
+      }
+    };
+    await Promise.all(Array.from({ length: 5 }, worker));
+    return pages.flatMap((page) => page.data ?? []);
+  };
+
+  // The queue can be long, so state() only sends a number that changes with it.
+  let version = 0, known = '';
+  const queueVersion = () => {
+    const ids = (kit().queue?.items ?? []).map((item) => item.id).join();
+    if (ids !== known) {
+      known = ids;
+      // A page reload starts over, and must not repeat an old number.
+      version = Math.max(version + 1, Date.now());
+    }
+    return version;
+  };
+
   return {
     async albums() {
-      const size = 100;
-      const load = (offset) => get('/v1/me/library/albums', { limit: size, offset, extend: 'inFavorites' });
-      const first = await load(0);
-      const pages = [first];
-      const offsets = [];
-      for (let offset = size; offset < (first.meta?.total ?? 0); offset += size) offsets.push(offset);
-      // A few at a time, so Apple does not throttle us.
-      const worker = async () => {
-        while (offsets.length) {
-          const offset = offsets.shift();
-          pages[offset / size] = await load(offset);
-        }
-      };
-      await Promise.all(Array.from({ length: 5 }, worker));
-      return pages.flatMap((page) => page.data ?? []).map((x) => ({
+      return (await all('/v1/me/library/albums', { extend: 'inFavorites' })).map((x) => ({
         id: x.id, title: x.attributes?.name ?? '', artist: x.attributes?.artistName ?? '',
         favorite: x.attributes?.inFavorites === true,
+      }));
+    },
+    async playlists() {
+      return (await all('/v1/me/library/playlists')).map((x) => ({ id: x.id, title: x.attributes?.name ?? '' }));
+    },
+    queue() {
+      return (kit().queue?.items ?? []).map(({ attributes: a }) => ({
+        title: a?.name ?? '', artist: a?.artistName ?? '', seconds: (a?.durationInMillis ?? 0) / 1000,
       }));
     },
 
     // Winamp stops at the end of the list. Apple would go on with similar songs.
     prepare() { kit().autoplayEnabled = false; },
     playAlbum(id) { watch(kit().setQueue({ album: id, startPlaying: true })); },
+    playPlaylist(id) { watch(kit().setQueue({ playlist: id, startPlaying: true })); },
+    jump(index) { watch(kit().changeToMediaAtIndex(index)); },
     play() { watch(kit().play()); },
     pause() { watch(kit().pause()); },
     stop() { watch(kit().stop()); },
@@ -86,7 +112,7 @@ window.appleamp ??= (() => {
         state: [2, 6].includes(playbackState) ? 'playing' : playbackState === 3 ? 'paused' : 'stopped',
         // loading, waiting, stalled, or the queue moved before the song did.
         loading: [1, 8, 9].includes(playbackState) || (playbackState === 2 && !!queued && queued.id !== item?.id),
-        queued: queue?.items?.length ?? 0,
+        queued: queue?.items?.length ?? 0, index: queue?.position ?? -1, version: queueVersion(),
         title: item?.attributes?.name ?? '', artist: item?.attributes?.artistName ?? '',
         position: music.currentPlaybackTime || 0, duration: music.currentPlaybackDuration || 0,
         volume: Math.round((music.volume ?? 1) * 100),

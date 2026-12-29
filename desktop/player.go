@@ -1,7 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -19,11 +22,25 @@ type album struct {
 	Favorite bool   `json:"favorite"`
 }
 
+type playlist struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+type track struct {
+	Title, Artist string
+	Seconds       float64
+}
+
+func (t track) name() string { return strings.TrimPrefix(t.Artist+" - "+t.Title, " - ") }
+
 type status struct {
 	Authorized, Loading, Shuffle    bool
 	Problem, State, Title, Artist   string
 	Position, Duration              float64
 	Volume, Repeat, Bitrate, Queued int
+	// Index is the place in the queue. Version changes when the queue does.
+	Index, Version int
 }
 
 type sound struct {
@@ -44,6 +61,9 @@ type player struct {
 	expires  time.Time
 	sound    sound
 	albums   []album
+
+	playlists []playlist
+	tracks    []track
 }
 
 func newPlayer() *player {
@@ -94,6 +114,20 @@ func (p *player) previous() { p.change("previous()", func(s *status) { s.Loading
 func (p *player) playAlbum(a album) {
 	p.change(fmt.Sprintf("playAlbum(%q)", a.ID), func(s *status) {
 		s.Loading, s.Title, s.Artist = true, a.Title, a.Artist
+	})
+}
+
+func (p *player) playPlaylist(l playlist) {
+	p.change(fmt.Sprintf("playPlaylist(%q)", l.ID), func(s *status) { s.Loading, s.Title, s.Artist = true, l.Title, "" })
+}
+
+func (p *player) jump(index int) {
+	tracks := p.currentTracks()
+	if index < 0 || index >= len(tracks) {
+		return
+	}
+	p.change(fmt.Sprintf("jump(%d)", index), func(s *status) {
+		s.Loading, s.Index, s.Title, s.Artist = true, index, tracks[index].Title, tracks[index].Artist
 	})
 }
 
@@ -170,6 +204,9 @@ func (p *player) currentSound() sound {
 }
 
 func (p *player) setAlbums(albums []album) {
+	slices.SortStableFunc(albums, func(a, b album) int {
+		return cmp.Or(cmp.Compare(plain(a.Artist), plain(b.Artist)), cmp.Compare(plain(a.Title), plain(b.Title)))
+	})
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.albums = albums
@@ -179,4 +216,29 @@ func (p *player) currentAlbums() []album {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.albums
+}
+
+func (p *player) setPlaylists(playlists []playlist) {
+	slices.SortStableFunc(playlists, func(a, b playlist) int { return cmp.Compare(plain(a.Title), plain(b.Title)) })
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.playlists = playlists
+}
+
+func (p *player) currentPlaylists() []playlist {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.playlists
+}
+
+func (p *player) setTracks(tracks []track) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tracks = tracks
+}
+
+func (p *player) currentTracks() []track {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tracks
 }

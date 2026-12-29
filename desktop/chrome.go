@@ -126,10 +126,10 @@ func (c *chrome) serve(parent context.Context) error {
 	defer c.player.setReady(false)
 	session, end := context.WithCancel(parent)
 	defer end()
-	go c.loadAlbums()
+	go c.loadLibrary()
 	go c.listen(session)
 
-	signedOut := 0
+	signedOut, version := 0, 0
 	for {
 		c.runCommands()
 		var s status
@@ -137,6 +137,15 @@ func (c *chrome) serve(parent context.Context) error {
 		if err := c.call(5*time.Second, "state()", &s); err != nil {
 			log.Print("state: ", err)
 		} else {
+			if s.Version != version {
+				var tracks []track
+				if err := c.call(10*time.Second, "queue()", &tracks); err != nil {
+					log.Print("queue: ", err)
+				} else {
+					version = s.Version
+					c.player.setTracks(tracks)
+				}
+			}
 			c.player.polled(s, changes)
 			if s.Authorized {
 				signedOut = 0
@@ -193,16 +202,27 @@ func (c *chrome) listen(ctx context.Context) {
 	}
 }
 
-func (c *chrome) loadAlbums() {
+func (c *chrome) loadLibrary() {
+	var playlists []playlist
+	if c.load("playlists", &playlists) {
+		c.player.setPlaylists(playlists)
+	}
 	var albums []album
-	if err := c.call(2*time.Minute, "albums()", &albums); err != nil {
-		log.Print("load albums: ", err)
-		return
+	if c.load("albums", &albums) {
+		c.player.setAlbums(albums)
 	}
-	c.player.setAlbums(albums)
-	if err := saveJSON(filepath.Join(c.dir, "albums.json"), albums); err != nil {
-		log.Print("save albums: ", err)
+}
+
+// load reads one kind of library list and saves it for the next start.
+func (c *chrome) load(kind string, list any) bool {
+	if err := c.call(2*time.Minute, kind+"()", list); err != nil {
+		log.Printf("load %s: %v", kind, err)
+		return false
 	}
+	if err := saveJSON(filepath.Join(c.dir, kind+".json"), list); err != nil {
+		log.Printf("save %s: %v", kind, err)
+	}
+	return true
 }
 
 func (c *chrome) sleep(parent context.Context, pause time.Duration) error {

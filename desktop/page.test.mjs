@@ -13,11 +13,13 @@ function world() {
   const never = () => new Promise(() => {});
   const kit = {
     isAuthorized: true, playbackState: 0, volume: 0.5, shuffleMode: 0, repeatMode: 0, queue: null,
-    api: { music: async (_, { offset }) => ({ data: { data: albums.slice(offset, offset + 100), meta: { total: 230 } } }) },
+    api: { music: async (path, { offset }) => (path.endsWith('playlists')
+      ? { data: { data: [{ id: 'p.1', attributes: { name: 'Road trip' } }], meta: { total: 1 } } }
+      : { data: { data: albums.slice(offset, offset + 100), meta: { total: 230 } } }) },
     setQueue({ album }) {
       if (album === 'bad') return Promise.reject(new Error('not available'));
       if (album === 'busy') return Promise.reject(Object.assign(new Error('x'), { name: 'AbortError' }));
-      kit.queue = { position: 0, items: [{ id: 'a' }, { id: 'b' }] };
+      kit.queue = { position: 0, items: [{ id: 'a', attributes: { name: 'A', artistName: 'X', durationInMillis: 61000 } }, { id: 'b' }] };
       kit.nowPlayingItem = kit.queue.items[0];
       kit.playbackState = 2;
       return never();
@@ -64,6 +66,23 @@ test('state follows the player', async () => {
   assert.equal((await call('state()')).loading, false);
   kit.playbackState = 3;
   assert.equal((await call('state()')).state, 'paused');
+});
+
+test('playlists arrive', async () => {
+  assert.deepEqual(await world().call('playlists()'), [{ id: 'p.1', title: 'Road trip' }]);
+});
+
+test('the queue version changes only with the queue', async () => {
+  const { kit, call } = world();
+  assert.equal((await call('state()')).version, 0);
+  await call('playAlbum("l.1")');
+  const { version, index } = await call('state()');
+  assert.ok(version > 0);
+  assert.equal(index, 0);
+  assert.equal((await call('state()')).version, version);
+  assert.deepEqual(await call('queue()'), [{ title: 'A', artist: 'X', seconds: 61 }, { title: '', artist: '', seconds: 0 }]);
+  kit.queue.items.reverse();
+  assert.ok((await call('state()')).version > version);
 });
 
 test('a problem shows once, and an interrupted click is no problem', async () => {

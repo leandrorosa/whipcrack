@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -24,7 +23,19 @@ type control struct {
 	area    image.Rectangle
 	click   func()
 	drag    func(x float32)
+	dragY   func(y float32)
 	release func()
+}
+
+// follow passes the mouse to a slider and reports whether there is one.
+func (c *control) follow(x, y float32) bool {
+	if c.drag != nil {
+		c.drag(x)
+	}
+	if c.dragY != nil {
+		c.dragY(y)
+	}
+	return c.drag != nil || c.dragY != nil
 }
 
 var transport = []struct {
@@ -32,10 +43,10 @@ var transport = []struct {
 	x, width int
 }{{"previous", 16, 23}, {"play", 39, 23}, {"pause", 62, 23}, {"stop", 85, 23}, {"next", 108, 22}}
 
-func (a *app) controls() []control {
+func (a *app) mainControls() []control {
 	s := a.player.snapshot()
 	list := []control{
-		{id: "menu", area: box(6, 3, 9, 9), click: func() { a.openMenu(a.mainMenu(), 6, 12) }},
+		{id: "menu", area: box(6, 3, 9, 9), click: func() { a.openMenu(a.main, 6, 12, a.mainMenu()) }},
 		{id: "minimize", area: box(244, 3, 9, 9), click: a.minimize},
 		{id: "close", area: box(264, 3, 9, 9), click: func() { a.quit = true }},
 		{id: "time", area: box(36, 26, 63, 13), click: func() { a.settings.Remaining = !a.settings.Remaining }},
@@ -44,9 +55,10 @@ func (a *app) controls() []control {
 			a.volumeDrag = true
 			a.player.setVolume(int((x - 107 - 7) / 51 * 100))
 		}, release: func() { a.volumeDrag = false }},
-		{id: "eject", area: box(136, 89, 22, 16), click: a.openFavorites},
+		{id: "eject", area: box(136, 89, 22, 16), click: func() { a.openMenu(a.main, 136, 105, a.albumMenu(true)) }},
 		{id: "shuffle", area: box(164, 89, 47, 15), click: a.player.toggleShuffle},
 		{id: "repeat", area: box(211, 89, 28, 15), click: a.player.cycleRepeat},
+		{id: "pl", area: box(242, 58, 23, 12), click: a.toggleList},
 	}
 	actions := map[string]func(){
 		"previous": a.player.previous, "play": a.play, "pause": a.pause, "stop": a.player.stop, "next": a.player.next,
@@ -70,7 +82,7 @@ func (a *app) controls() []control {
 
 func (a *app) play() {
 	if a.player.snapshot().Queued == 0 {
-		a.openFavorites()
+		a.openMenu(a.main, 136, 105, a.albumMenu(true))
 		return
 	}
 	a.player.play()
@@ -84,18 +96,12 @@ func (a *app) pause() {
 	a.player.pause()
 }
 
-func (a *app) paint() canvas {
+func (a *app) paintMain() canvas {
 	s := a.player.snapshot()
 	c := newCanvas(mainWidth, mainHeight, a.skin)
-	pick := func(condition bool, yes, no int) int {
-		if condition {
-			return yes
-		}
-		return no
-	}
 
 	c.sprite("main", box(0, 0, 275, 116), 0, 0)
-	c.sprite("titlebar", box(27, pick(a.focused, 0, 15), 275, 14), 0, 0)
+	c.sprite("titlebar", box(27, pick(a.focus == a.main, 0, 15), 275, 14), 0, 0)
 	c.sprite("titlebar", box(304, 0, 8, 43), 10, 22)
 	for _, b := range []struct {
 		id        string
@@ -138,8 +144,16 @@ func (a *app) paint() canvas {
 	c.sprite("cbuttons", box(114, pick(a.pressed == "eject", 16, 0), 22, 16), 136, 89)
 	c.sprite("shufrep", box(28, pick(s.Shuffle, 30, 0)+pick(a.pressed == "shuffle", 15, 0), 47, 15), 164, 89)
 	c.sprite("shufrep", box(0, pick(s.Repeat > 0, 30, 0)+pick(a.pressed == "repeat", 15, 0), 28, 15), 211, 89)
-	c.sprite("shufrep", box(0, 61, 46, 12), 219, 58)
+	c.sprite("shufrep", box(0, 61, 23, 12), 219, 58)
+	c.sprite("shufrep", box(pick(a.pressed == "pl", 69, 23), pick(a.settings.HideList, 61, 73), 23, 12), 242, 58)
 	return c
+}
+
+func pick(condition bool, yes, no int) int {
+	if condition {
+		return yes
+	}
+	return no
 }
 
 func (a *app) paintTime(c canvas, s status) {
@@ -179,7 +193,7 @@ func (a *app) paintMarquee(c canvas, s status) {
 }
 
 func (a *app) marquee(s status) string {
-	name := strings.TrimPrefix(s.Artist+" - "+s.Title, " - ")
+	name := track{Title: s.Title, Artist: s.Artist}.name()
 	switch message := a.player.currentMessage(); {
 	case a.seekTarget != nil:
 		return fmt.Sprintf("Seek to: %s/%s (%d%%)", clock(*a.seekTarget), clock(s.Duration), int(*a.seekTarget/s.Duration*100))

@@ -56,6 +56,10 @@ func run() error {
 	if loadJSON(filepath.Join(dir, "albums.json"), &albums) == nil {
 		p.setAlbums(albums)
 	}
+	var playlists []playlist
+	if loadJSON(filepath.Join(dir, "playlists.json"), &playlists) == nil {
+		p.setPlaylists(playlists)
+	}
 	a, err := newApp(p, dir)
 	if err != nil {
 		return err

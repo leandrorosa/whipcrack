@@ -3,6 +3,8 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
+	"image"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -39,7 +41,7 @@ func testApp(t *testing.T, s status) *app {
 	}
 	t.Cleanup(a.close)
 	a.setZoom(1.5)
-	a.popup = func(_, _, width, height int32) (*sdl.Window, error) {
+	a.popup = func(_ *sdl.Window, _, _, width, height int32) (*sdl.Window, error) {
 		return sdl.CreateWindow("menu", int(width), int(height), sdl.WINDOW_BORDERLESS)
 	}
 	return a
@@ -94,7 +96,7 @@ func TestButtons(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := testApp(t, song())
-			click(t, a, a.screen.window, c.x, c.y)
+			click(t, a, a.main.screen.window, c.x, c.y)
 			if got := sent(a.player); !slices.Equal(got, []string{c.want}) {
 				t.Fatalf("got %q, want %q", got, c.want)
 			}
@@ -105,7 +107,7 @@ func TestButtons(t *testing.T) {
 func TestMenuPlaysFilteredAlbum(t *testing.T) {
 	a := testApp(t, song())
 	a.player.setAlbums([]album{{"l.1", "Abbey Road", "The Beatles", true}, {"l.2", "Construção", "Chico Buarque", true}, {"l.3", "Other", "X", false}})
-	click(t, a, a.screen.window, 145, 95)
+	click(t, a, a.main.screen.window, 145, 95)
 	if a.menu == nil || len(a.menu.shown) != 2 {
 		t.Fatal("eject must list the two favorites")
 	}
@@ -146,7 +148,7 @@ func TestStalePollDoesNotMoveVolumeBack(t *testing.T) {
 
 func TestFramesKeepPace(t *testing.T) {
 	a := testApp(t, song())
-	id, _ := a.screen.window.ID()
+	id, _ := a.main.screen.window.ID()
 	started := time.Now()
 	for range 15 {
 		for range 20 {
@@ -248,5 +250,139 @@ func TestSettingsSurvive(t *testing.T) {
 	defer b.close()
 	if b.settings.Zoom != 3 || b.settings.Visual != showWave {
 		t.Fatalf("got %+v", b.settings)
+	}
+}
+
+func TestAlbumsSortByArtistThenTitle(t *testing.T) {
+	a := testApp(t, song())
+	a.player.setAlbums([]album{
+		{"1", "Arise", "Sepultura", true}, {"2", "Vivo", "Élis", true}, {"3", "Zebra", "ana", true},
+		{"4", "Against", "Sepultura", true}, {"5", "Ten", "Foo", true},
+	})
+	var labels []string
+	for _, i := range a.albumMenu(true) {
+		labels = append(labels, i.label)
+	}
+	want := []string{"ana - Zebra", "Élis - Vivo", "Foo - Ten", "Sepultura - Against", "Sepultura - Arise"}
+	if !slices.Equal(labels, want) {
+		t.Fatalf("got %q", labels)
+	}
+}
+
+func queued(t *testing.T, count int) *app {
+	t.Helper()
+	s := song()
+	s.Version, s.Queued = 1, count
+	a := testApp(t, s)
+	tracks := make([]track, count)
+	for i := range tracks {
+		tracks[i] = track{Title: fmt.Sprint("Song ", i+1), Artist: "Artist", Seconds: 200}
+	}
+	a.player.setTracks(tracks)
+	if err := a.frame(); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+func TestDoubleClickJumpsToTrack(t *testing.T) {
+	a := queued(t, 50)
+	a.scrollList(10)
+	a.mouseDown(a.list, uint8(sdl.BUTTON_LEFT), 40, 22+2*rowHeight+3, 1)
+	if a.rows.selected != 12 || len(sent(a.player)) != 0 {
+		t.Fatalf("one click must only select, selected %d", a.rows.selected)
+	}
+	a.mouseDown(a.list, uint8(sdl.BUTTON_LEFT), 40, 22+2*rowHeight+3, 2)
+	if got := sent(a.player); !slices.Equal(got, []string{"jump(12)"}) {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestListScrollsToTheSongThatStarts(t *testing.T) {
+	a := queued(t, 50)
+	s := song()
+	s.Version, s.Queued, s.Index = 1, 50, 30
+	a.player.polled(s, a.player.changeCount())
+	if err := a.frame(); err != nil {
+		t.Fatal(err)
+	}
+	if a.rows.top > 30 || a.rows.top+a.listRows() <= 30 {
+		t.Fatalf("rows %d to %d", a.rows.top, a.rows.top+a.listRows())
+	}
+	a.scrollList(0)
+	if err := a.frame(); err != nil {
+		t.Fatal(err)
+	}
+	if a.rows.top != 0 {
+		t.Fatal("the user must be able to scroll away")
+	}
+	a.scrollList(1000)
+	if a.rows.top != 50-a.listRows() {
+		t.Fatalf("scrolled to %d", a.rows.top)
+	}
+}
+
+func TestSnap(t *testing.T) {
+	anchor, display := box(100, 100, 275, 116), box(0, 0, 1000, 800)
+	for name, c := range map[string]struct {
+		frame, area image.Rectangle
+		want        image.Point
+	}{
+		"below":   {box(104, 221, 275, 232), image.Rectangle{}, image.Pt(100, 216)},
+		"beside":  {box(369, 93, 275, 232), image.Rectangle{}, image.Pt(375, 100)},
+		"far":     {box(500, 500, 275, 232), image.Rectangle{}, image.Pt(500, 500)},
+		"display": {box(720, 400, 275, 232), display, image.Pt(725, 400)},
+	} {
+		if got := snap(c.frame, []image.Rectangle{anchor}, c.area); got != c.want {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+func TestMainWindowCarriesAttachedList(t *testing.T) {
+	a := testApp(t, song())
+	a.main.place(image.Pt(100, 100))
+	a.list.place(image.Pt(100, a.main.frame().Max.Y))
+	a.startDrag(a.main, image.Pt(0, 0), false)
+	if len(a.drag.group) != 2 {
+		t.Fatal("the attached list must move along")
+	}
+	a.startDrag(a.list, image.Pt(0, 0), false)
+	if len(a.drag.group) != 1 {
+		t.Fatal("the list must move alone")
+	}
+	a.list.place(image.Pt(700, 500))
+	a.startDrag(a.main, image.Pt(0, 0), false)
+	if len(a.drag.group) != 1 {
+		t.Fatal("a detached list must stay")
+	}
+}
+
+func TestListResizesInSteps(t *testing.T) {
+	a := testApp(t, song())
+	a.startDrag(a.list, image.Pt(0, 0), true)
+	a.moveDrag(image.Pt(int(60*a.settings.Zoom), int(-40*a.settings.Zoom)))
+	if got, want := image.Pt(a.list.width, a.list.height), image.Pt(275+50, 232-29); got != want {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	a.moveDrag(image.Pt(-5000, -5000))
+	if a.list.width != mainWidth || a.list.height != mainHeight {
+		t.Fatal("the list must keep its smallest size")
+	}
+	if err := a.frame(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlaylistMenu(t *testing.T) {
+	a := testApp(t, song())
+	a.player.setPlaylists([]playlist{{"p.2", "Work"}, {"p.1", "Água"}})
+	items := a.playlistMenu()
+	if len(items) != 2 || items[0].label != "Água" {
+		t.Fatalf("got %d items, first %q", len(items), items[0].label)
+	}
+	items[0].choose()
+	if got := sent(a.player); !slices.Equal(got, []string{`playPlaylist("p.1")`}) {
+		t.Fatalf("got %q", got)
 	}
 }

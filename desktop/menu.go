@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"image"
 	"strings"
 	"unicode/utf8"
 
@@ -109,11 +111,13 @@ func (m *menu) paint(a *app) canvas {
 	return c
 }
 
-func (a *app) openMenu(items []item, x, y int) {
+// openMenu shows a menu at a place in a window, in skin pixels.
+func (a *app) openMenu(p *pane, x, y int, items []item) {
 	a.closeMenu()
+	a.menuPane, a.menuAt = p, image.Pt(x, y)
 	m := newMenu(items)
 	zoom := a.settings.Zoom
-	window, err := a.popup(int32(float32(x)*zoom), int32(float32(y)*zoom),
+	window, err := a.popup(p.screen.window, int32(float32(x)*zoom), int32(float32(y)*zoom),
 		int32(float32(m.width)*zoom), int32(float32(m.height())*zoom))
 	if err != nil {
 		a.player.say("Menu: " + err.Error())
@@ -125,6 +129,11 @@ func (a *app) openMenu(items []item, x, y int) {
 		return
 	}
 	a.menu = m
+}
+
+// submenu makes a menu entry that opens another menu in the same place.
+func (a *app) submenu(label string, items func() []item) item {
+	return item{label: label, choose: func() { a.openMenu(a.menuPane, a.menuAt.X, a.menuAt.Y, items()) }}
 }
 
 func (a *app) closeMenu() {
@@ -162,10 +171,6 @@ func (a *app) menuKey(key sdl.Keycode) {
 	}
 }
 
-func (a *app) openFavorites() {
-	a.openMenu(a.albumMenu(true), 136, 105)
-}
-
 func (a *app) albumMenu(favorites bool) []item {
 	var items []item
 	for _, album := range a.player.currentAlbums() {
@@ -179,13 +184,50 @@ func (a *app) albumMenu(favorites bool) []item {
 	return items
 }
 
-func (a *app) mainMenu() []item {
-	items := []item{
-		{label: "Favorite albums", choose: a.openFavorites},
-		{label: "All albums", choose: func() { a.openMenu(a.albumMenu(false), 136, 105) }},
+func (a *app) playlistMenu() []item {
+	var items []item
+	for _, l := range a.player.currentPlaylists() {
+		items = append(items, item{label: l.Title, choose: func() { a.player.playPlaylist(l) }})
+	}
+	if len(items) == 0 {
+		items = append(items, item{label: "No playlists yet. Try again when the list has loaded.", choose: func() {}})
+	}
+	return items
+}
+
+func (a *app) trackMenu() []item {
+	var items []item
+	current := a.player.snapshot().Index
+	for index, t := range a.player.currentTracks() {
+		items = append(items, item{label: fmt.Sprintf("%d. %s", index+1, t.name()), marked: index == current,
+			choose: func() { a.player.jump(index) }})
+	}
+	if len(items) == 0 {
+		items = append(items, item{label: "Nothing is queued", choose: func() {}})
+	}
+	return items
+}
+
+func (a *app) sourceMenu() []item {
+	return []item{
+		a.submenu("Favorite albums", func() []item { return a.albumMenu(true) }),
+		a.submenu("All albums", func() []item { return a.albumMenu(false) }),
+		a.submenu("Playlists", a.playlistMenu),
+	}
+}
+
+func (a *app) skinMenu() []item {
+	return []item{
 		{label: "Open skin...", choose: a.chooseSkin},
 		{label: "Built-in skin", marked: a.settings.Skin == "", choose: func() { a.useSkin("") }},
 	}
+}
+
+func (a *app) mainMenu() []item {
+	items := append(a.sourceMenu(),
+		a.submenu("Find track", a.trackMenu),
+		item{label: "Playlist window", marked: !a.settings.HideList, choose: a.toggleList})
+	items = append(items, a.skinMenu()...)
 	for _, size := range []float32{1, 1.5, 2, 3, 4} {
 		items = append(items, item{label: "Size " + strings.TrimSuffix(sizeName(size), ".0") + "x",
 			marked: size == a.settings.Zoom, choose: func() { a.setZoom(size) }})
