@@ -56,6 +56,10 @@ go test .
 node --test page.test.mjs
 ```
 
+## License
+
+MIT. See [LICENSE](LICENSE).
+
 ## Disclaimer
 
 Whipcrack is not affiliated with Apple or Winamp. Apple Music is a trademark of Apple Inc.
