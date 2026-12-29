@@ -1,4 +1,4 @@
-module github.com/leandrorosa/appleamp/desktop
+module github.com/leandrorosa/whipcrack/desktop
 
 go 1.26.5
 

@@ -57,7 +57,7 @@ function world() {
   }
   const page = vm.createContext({ MusicKit: { getInstance: () => kit }, document: { querySelectorAll: () => audios }, AudioContext });
   page.window = page;
-  const call = async (f) => JSON.parse(await vm.runInContext(`${code}\n(async () => JSON.stringify(await appleamp.${f} ?? null))()`, page));
+  const call = async (f) => JSON.parse(await vm.runInContext(`${code}\n(async () => JSON.stringify(await whipcrack.${f} ?? null))()`, page));
   return { kit, call, nodes };
 }
 

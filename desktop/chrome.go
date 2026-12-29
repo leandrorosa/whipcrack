@@ -47,7 +47,7 @@ func (c *chrome) run(parent context.Context) error {
 		chromedp.Flag("disable-backgrounding-occluded-windows", true),
 		chromedp.Flag("disable-renderer-backgrounding", true),
 	}
-	if path := os.Getenv("APPLEAMP_CHROME"); path != "" {
+	if path := os.Getenv("WHIPCRACK_CHROME"); path != "" {
 		options = append(options, chromedp.ExecPath(path))
 	}
 	// Chrome outlives parent for a moment, so that it can save the sign-in.
@@ -161,7 +161,7 @@ func (c *chrome) serve(parent context.Context) error {
 		case <-parent.Done():
 			return parent.Err()
 		case <-c.ctx.Done():
-			return fmt.Errorf("Chrome closed. Start AppleAmp again")
+			return fmt.Errorf("Chrome closed. Start Whipcrack again")
 		}
 	}
 }
@@ -231,7 +231,7 @@ func (c *chrome) sleep(parent context.Context, pause time.Duration) error {
 	case <-parent.Done():
 		return parent.Err()
 	case <-c.ctx.Done():
-		return fmt.Errorf("Chrome closed. Start AppleAmp again")
+		return fmt.Errorf("Chrome closed. Start Whipcrack again")
 	case <-time.After(pause):
 		return nil
 	}
@@ -242,7 +242,7 @@ func (c *chrome) call(limit time.Duration, function string, answer any) error {
 	ctx, cancel := context.WithTimeout(c.ctx, limit)
 	defer cancel()
 	var text string
-	script := fmt.Sprintf("%s\n(async () => JSON.stringify(await appleamp.%s ?? null))()", pageJS, function)
+	script := fmt.Sprintf("%s\n(async () => JSON.stringify(await whipcrack.%s ?? null))()", pageJS, function)
 	if err := chromedp.Run(ctx, chromedp.Evaluate(script, &text, func(p *cdpruntime.EvaluateParams) *cdpruntime.EvaluateParams {
 		return p.WithAwaitPromise(true)
 	})); err != nil {

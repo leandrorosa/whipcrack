@@ -222,7 +222,7 @@ func (a *app) marquee(s status) string {
 	case s.State != stopped && s.Title != "":
 		return fmt.Sprintf("%s (%s)", name, clock(s.Duration))
 	default:
-		return "AppleAmp"
+		return "Whipcrack"
 	}
 }
 

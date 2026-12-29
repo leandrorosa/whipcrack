@@ -1,4 +1,4 @@
-// AppleAmp plays Apple Music in a Winamp 2 window on macOS, Linux and Windows.
+// Whipcrack plays Apple Music in a Winamp 2 window on macOS, Linux and Windows.
 package main
 
 import (
@@ -36,13 +36,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(config, "appleamp")
+	dir := filepath.Join(config, "whipcrack")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 
 	defer binsdl.Load().Unload()
-	if err := sdl.SetAppMetadata("AppleAmp", version, "com.github.leandrorosa.appleamp.desktop"); err != nil {
+	if err := sdl.SetAppMetadata("Whipcrack", version, "com.github.leandrorosa.whipcrack"); err != nil {
 		return err
 	}
 	// Clicking a button should work even when another app has the focus.

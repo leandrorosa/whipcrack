@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=AppleAmp
+Name=Whipcrack
 Comment=Play Apple Music in a Winamp 2 window
-Exec=appleamp
-Icon=appleamp
+Exec=whipcrack
+Icon=whipcrack
 Categories=AudioVideo;Audio;Player;
-StartupWMClass=com.github.leandrorosa.appleamp.desktop
+StartupWMClass=com.github.leandrorosa.whipcrack

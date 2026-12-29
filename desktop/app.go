@@ -76,7 +76,7 @@ func newApp(p *player, dir string) (*app, error) {
 		a.settings.ListWidth, a.settings.ListHeight = mainWidth, mainHeight+4*rowStep
 	}
 
-	if a.main, err = a.newPane("AppleAmp", mainWidth, mainHeight, a.mainControls, nil); err != nil {
+	if a.main, err = a.newPane("Whipcrack", mainWidth, mainHeight, a.mainControls, nil); err != nil {
 		return nil, err
 	}
 	a.focus = a.main

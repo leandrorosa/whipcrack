@@ -1,6 +1,6 @@
 // Runs inside music.apple.com. MusicKit promises can stay pending forever, so
 // nothing awaits an action: the Go side polls state() instead.
-window.appleamp ??= (() => {
+window.whipcrack ??= (() => {
   const kit = () => MusicKit.getInstance();
   let problem = '';
   const watch = (promise) => {
