@@ -58,7 +58,7 @@ node --test page.test.mjs
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The libraries inside the app have [their own licenses](THIRD_PARTY_LICENSES).
 
 ## Disclaimer
 

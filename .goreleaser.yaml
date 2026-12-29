@@ -41,6 +41,7 @@ archives:
     name_template: "whipcrack_{{ .Version }}_macos_{{ .Arch }}"
     files:
       - src: LICENSE
+      - src: THIRD_PARTY_LICENSES
       - src: build/Info.plist
         dst: Whipcrack.app/Contents
         strip_parent: true
@@ -54,6 +55,7 @@ archives:
     name_template: "whipcrack_{{ .Version }}_linux_{{ .Arch }}"
     files:
       - src: LICENSE
+      - src: THIRD_PARTY_LICENSES
       - src: desktop/package/whipcrack.desktop
         strip_parent: true
       - src: desktop/package/icon.png
@@ -62,7 +64,7 @@ archives:
     ids: [windows]
     formats: [zip]
     name_template: "whipcrack_{{ .Version }}_windows_{{ .Arch }}"
-    files: [LICENSE]
+    files: [LICENSE, THIRD_PARTY_LICENSES]
 
 homebrew_casks:
   - name: whipcrack
