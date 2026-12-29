@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -55,10 +56,19 @@ func (a *app) mainControls() []control {
 			a.volumeDrag = true
 			a.player.setVolume(int((x - 107 - 7) / 51 * 100))
 		}, release: func() { a.volumeDrag = false }},
+		{id: "balance", area: box(177, 57, 38, 13), drag: func(x float32) {
+			balance := min(max(int((x-177-7)/24*200)-100, -100), 100)
+			if max(balance, -balance) < 12 {
+				// The middle is hard to hit by hand.
+				balance = 0
+			}
+			a.player.changeTone(func(t *tone) { t.Balance = balance })
+		}},
+		{id: "eq", area: box(219, 58, 23, 12), click: func() { a.toggle(a.equalizer) }},
 		{id: "eject", area: box(136, 89, 22, 16), click: func() { a.openMenu(a.main, 136, 105, a.albumMenu(true)) }},
 		{id: "shuffle", area: box(164, 89, 47, 15), click: a.player.toggleShuffle},
 		{id: "repeat", area: box(211, 89, 28, 15), click: a.player.cycleRepeat},
-		{id: "pl", area: box(242, 58, 23, 12), click: a.toggleList},
+		{id: "pl", area: box(242, 58, 23, 12), click: func() { a.toggle(a.list) }},
 	}
 	actions := map[string]func(){
 		"previous": a.player.previous, "play": a.play, "pause": a.pause, "stop": a.player.stop, "next": a.player.next,
@@ -126,8 +136,9 @@ func (a *app) paintMain() canvas {
 
 	c.sprite("volume", box(0, s.Volume*27/100*15, 68, 13), 107, 57)
 	c.sprite("volume", box(pick(a.pressed == "volume", 0, 15), 422, 14, 11), 107+s.Volume*51/100, 58)
-	c.sprite("balance", box(9, 0, 38, 13), 177, 57)
-	c.sprite("balance", box(15, 422, 14, 11), 177+12, 58)
+	balance := a.player.currentTone().Balance
+	c.sprite("balance", box(9, max(balance, -balance)*27/100*15, 38, 13), 177, 57)
+	c.sprite("balance", box(pick(a.pressed == "balance", 0, 15), 422, 14, 11), 177+(balance+100)*24/200, 58)
 
 	c.sprite("posbar", box(0, 0, 248, 10), 16, 72)
 	if s.State != stopped && s.Duration > 0 {
@@ -144,7 +155,7 @@ func (a *app) paintMain() canvas {
 	c.sprite("cbuttons", box(114, pick(a.pressed == "eject", 16, 0), 22, 16), 136, 89)
 	c.sprite("shufrep", box(28, pick(s.Shuffle, 30, 0)+pick(a.pressed == "shuffle", 15, 0), 47, 15), 164, 89)
 	c.sprite("shufrep", box(0, pick(s.Repeat > 0, 30, 0)+pick(a.pressed == "repeat", 15, 0), 28, 15), 211, 89)
-	c.sprite("shufrep", box(0, 61, 23, 12), 219, 58)
+	c.sprite("shufrep", box(pick(a.pressed == "eq", 46, 0), pick(a.settings.HideEqualizer, 61, 73), 23, 12), 219, 58)
 	c.sprite("shufrep", box(pick(a.pressed == "pl", 69, 23), pick(a.settings.HideList, 61, 73), 23, 12), 242, 58)
 	return c
 }
@@ -194,11 +205,16 @@ func (a *app) paintMarquee(c canvas, s status) {
 
 func (a *app) marquee(s status) string {
 	name := track{Title: s.Title, Artist: s.Artist}.name()
+	t, level := a.player.currentTone(), slices.Index(levelIDs[:], a.pressed)
 	switch message := a.player.currentMessage(); {
 	case a.seekTarget != nil:
 		return fmt.Sprintf("Seek to: %s/%s (%d%%)", clock(*a.seekTarget), clock(s.Duration), int(*a.seekTarget/s.Duration*100))
 	case a.volumeDrag:
 		return fmt.Sprintf("Volume: %d%%", s.Volume)
+	case a.pressed == "balance":
+		return balanceName(t.Balance)
+	case level >= 0:
+		return fmt.Sprintf("EQ: %s %+.1f dB", levelNames[level], t.Levels[level])
 	case message != "":
 		return message
 	case s.Loading:
@@ -207,6 +223,17 @@ func (a *app) marquee(s status) string {
 		return fmt.Sprintf("%s (%s)", name, clock(s.Duration))
 	default:
 		return "AppleAmp"
+	}
+}
+
+func balanceName(balance int) string {
+	switch {
+	case balance < 0:
+		return fmt.Sprintf("Balance: %d%% left", -balance)
+	case balance > 0:
+		return fmt.Sprintf("Balance: %d%% right", balance)
+	default:
+		return "Balance: center"
 	}
 }
 

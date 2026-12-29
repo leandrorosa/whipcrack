@@ -93,6 +93,7 @@ func TestButtons(t *testing.T) {
 		"previous": {20, 95, "previous()"}, "play": {45, 95, "play()"}, "pause": {70, 95, "pause()"},
 		"stop": {90, 95, "stop()"}, "next": {115, 95, "next()"}, "shuffle": {180, 95, "shuffle(true)"},
 		"repeat": {220, 95, "repeat(1)"}, "seek": {16 + 14 + 109.5, 77, "seek(191.50)"}, "volume": {107 + 7 + 25.5, 62, "volume(50)"},
+		"balance": {177 + 7 + 18, 62, "tone([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],50)"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := testApp(t, song())
@@ -242,13 +243,14 @@ func TestSettingsSurvive(t *testing.T) {
 	}
 	a.setZoom(3)
 	a.settings.Visual = showWave
+	a.player.changeTone(func(t *tone) { t.Balance, t.Levels[3] = -40, 6 })
 	a.close()
 	b, err := newApp(newPlayer(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.close()
-	if b.settings.Zoom != 3 || b.settings.Visual != showWave {
+	if b.settings.Zoom != 3 || b.settings.Visual != showWave || b.player.currentTone() != a.player.currentTone() {
 		t.Fatalf("got %+v", b.settings)
 	}
 }
@@ -339,21 +341,28 @@ func TestSnap(t *testing.T) {
 	}
 }
 
-func TestMainWindowCarriesAttachedList(t *testing.T) {
+func TestMainWindowCarriesAttachedWindows(t *testing.T) {
 	a := testApp(t, song())
 	a.main.place(image.Pt(100, 100))
-	a.list.place(image.Pt(100, a.main.frame().Max.Y))
+	a.equalizer.place(image.Pt(100, a.main.frame().Max.Y))
+	a.list.place(image.Pt(100, a.equalizer.frame().Max.Y))
 	a.startDrag(a.main, image.Pt(0, 0), false)
-	if len(a.drag.group) != 2 {
-		t.Fatal("the attached list must move along")
+	if len(a.drag.group) != 3 {
+		t.Fatal("the list must move along, because the equalizer connects it")
 	}
+	a.toggle(a.equalizer)
+	a.startDrag(a.main, image.Pt(0, 0), false)
+	if len(a.drag.group) != 1 {
+		t.Fatal("a hidden window must not connect the list")
+	}
+	a.toggle(a.equalizer)
 	a.startDrag(a.list, image.Pt(0, 0), false)
 	if len(a.drag.group) != 1 {
 		t.Fatal("the list must move alone")
 	}
 	a.list.place(image.Pt(700, 500))
 	a.startDrag(a.main, image.Pt(0, 0), false)
-	if len(a.drag.group) != 1 {
+	if len(a.drag.group) != 2 {
 		t.Fatal("a detached list must stay")
 	}
 }
@@ -384,5 +393,47 @@ func TestPlaylistMenu(t *testing.T) {
 	items[0].choose()
 	if got := sent(a.player); !slices.Equal(got, []string{`playPlaylist("p.1")`}) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestEqualizer(t *testing.T) {
+	a := testApp(t, song())
+	window := a.equalizer.screen.window
+	// The top of the 60 Hz slider, then nearly the middle of the preamp.
+	click(t, a, window, float32(levelX(1)+5), 40)
+	click(t, a, window, float32(levelX(0)+5), 69)
+	click(t, a, window, 20, 22)
+	want := []string{
+		"tone([0.0,12.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],0)",
+		"tone([0.0,12.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],0)",
+		"tone([0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0],0)",
+	}
+	if got := sent(a.player); !slices.Equal(got, want) {
+		t.Fatalf("got %q", got)
+	}
+	if now := a.player.currentTone(); !now.Off || now.Levels[1] != 12 {
+		t.Fatal("switching off must keep the sliders")
+	}
+	for _, i := range a.presetMenu() {
+		if i.label == "Rock" {
+			i.choose()
+		}
+	}
+	if now := a.player.currentTone(); now.Off || now.Levels[0] != -11.2 || now.Levels[1] != 8 || now.Levels[10] != 11.2 {
+		t.Fatalf("got %+v", now)
+	}
+}
+
+func TestExtrasComeBackAfterMinimize(t *testing.T) {
+	a := testApp(t, song())
+	hidden := func(p *pane) bool { return p.screen.window.Flags()&sdl.WINDOW_HIDDEN != 0 }
+	a.toggle(a.list)
+	a.minimize()
+	if !hidden(a.equalizer) {
+		t.Fatal("the equalizer must hide")
+	}
+	a.showExtras()
+	if hidden(a.equalizer) || !hidden(a.list) {
+		t.Fatal("only the windows that were open must come back")
 	}
 }

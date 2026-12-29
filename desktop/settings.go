@@ -16,6 +16,10 @@ type settings struct {
 	ListY    int32
 	// The size of the playlist window in skin pixels.
 	ListWidth, ListHeight int
+	HideEqualizer         bool
+	EqualizerX            int32
+	EqualizerY            int32
+	Tone                  tone
 	Visual                int
 	Remaining             bool
 }

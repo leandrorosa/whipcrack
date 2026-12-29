@@ -30,10 +30,12 @@ func (a *app) startDrag(p *pane, mouse image.Point, resize bool) {
 	}
 	visible := a.visiblePanes()
 	if p == a.main {
-		// The main window carries every window attached to it.
-		for _, other := range visible {
-			if other != p && touches(other.frame(), d.start) {
-				d.group = append(d.group, other)
+		// The main window carries every window attached to it, also through another one.
+		for i := 0; i < len(d.group); i++ {
+			for _, other := range visible {
+				if !slices.Contains(d.group, other) && touches(other.frame(), d.group[i].frame()) {
+					d.group = append(d.group, other)
+				}
 			}
 		}
 	}
@@ -114,6 +116,8 @@ type pane struct {
 	screen        *screen
 	width, height int
 	controls      func() []control
+	// hidden is the setting that hides this window. The main window has none.
+	hidden *bool
 }
 
 func (p *pane) frame() image.Rectangle {

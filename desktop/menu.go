@@ -226,7 +226,9 @@ func (a *app) skinMenu() []item {
 func (a *app) mainMenu() []item {
 	items := append(a.sourceMenu(),
 		a.submenu("Find track", a.trackMenu),
-		item{label: "Playlist window", marked: !a.settings.HideList, choose: a.toggleList})
+		item{label: "Playlist window", marked: !a.settings.HideList, choose: func() { a.toggle(a.list) }},
+		item{label: "Equalizer window", marked: !a.settings.HideEqualizer, choose: func() { a.toggle(a.equalizer) }},
+		a.submenu("Equalizer presets", a.presetMenu))
 	items = append(items, a.skinMenu()...)
 	for _, size := range []float32{1, 1.5, 2, 3, 4} {
 		items = append(items, item{label: "Size " + strings.TrimSuffix(sizeName(size), ".0") + "x",

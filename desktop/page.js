@@ -17,22 +17,62 @@ window.appleamp ??= (() => {
     return answer.data;
   };
 
+  const BANDS = [60, 170, 310, 600, 1000, 3000, 6000, 12000, 14000, 16000];
+  let context, levels = Array(11).fill(0), balance = 0;
+
+  // The sound of an element goes through preamp, bands, analyser and balance.
+  const chain = (audio) => {
+    const preamp = context.createGain();
+    // Mono becomes stereo here. Otherwise the balance would find an empty right side.
+    preamp.channelCount = 2;
+    preamp.channelCountMode = 'explicit';
+    const bands = BANDS.map((frequency, i) => {
+      const band = context.createBiquadFilter();
+      band.type = i === 0 ? 'lowshelf' : i === 9 ? 'highshelf' : 'peaking';
+      band.frequency.value = frequency;
+      // Each band reaches halfway to its neighbors.
+      if (band.type === 'peaking') {
+        band.Q.value = frequency / (Math.sqrt(frequency * BANDS[i + 1]) - Math.sqrt(frequency * BANDS[i - 1]));
+      }
+      return band;
+    });
+    const node = context.createAnalyser();
+    node.fftSize = 2048;
+    node.smoothingTimeConstant = 0;
+    const split = context.createChannelSplitter(2), merge = context.createChannelMerger(2);
+    const sides = [context.createGain(), context.createGain()];
+    [context.createMediaElementSource(audio), preamp, ...bands, node, split].reduce((from, to) => from.connect(to));
+    sides.forEach((side, i) => {
+      split.connect(side, i);
+      side.connect(merge, 0, i);
+    });
+    merge.connect(context.destination);
+    return { preamp, bands, node, sides };
+  };
+
+  const adjust = ({ preamp, bands, sides }) => {
+    // A short glide avoids clicks.
+    const glide = (param, value) => param.setTargetAtTime(value, context.currentTime, 0.02);
+    glide(preamp.gain, 10 ** (levels[0] / 20));
+    bands.forEach((band, i) => glide(band.gain, levels[i + 1]));
+    glide(sides[0].gain, Math.min(1, 1 - balance / 100));
+    glide(sides[1].gain, Math.min(1, 1 + balance / 100));
+  };
+
   // Each audio element accepts one source node, and MusicKit may swap elements.
-  const taps = new WeakMap();
-  let context;
+  const chains = new Map();
   const analyser = () => {
-    const audio = document.querySelector('audio');
-    if (!audio) return null;
-    if (!taps.has(audio)) {
-      context ??= new AudioContext();
-      const node = context.createAnalyser();
-      node.fftSize = 2048;
-      node.smoothingTimeConstant = 0;
-      context.createMediaElementSource(audio).connect(node).connect(context.destination);
-      taps.set(audio, node);
+    const elements = [...document.querySelectorAll('audio')];
+    if (!elements.length) return null;
+    context ??= new AudioContext();
+    for (const audio of elements) {
+      if (!chains.has(audio)) {
+        chains.set(audio, chain(audio));
+        adjust(chains.get(audio));
+      }
     }
     if (context.state === 'suspended') watch(context.resume());
-    return taps.get(audio);
+    return chains.get(elements.find((audio) => !audio.paused) ?? elements[0]).node;
   };
 
   const BARS = 19, HEIGHT = 16, WAVE = 76;
@@ -98,6 +138,12 @@ window.appleamp ??= (() => {
     volume(percent) { kit().volume = percent / 100; },
     shuffle(on) { kit().shuffleMode = on ? 1 : 0; },
     repeat(mode) { kit().repeatMode = mode; },
+    // The preamp and ten bands in dB, and the balance from -100 to 100.
+    tone(newLevels, newBalance) {
+      levels = newLevels;
+      balance = newBalance;
+      chains.forEach(adjust);
+    },
 
     state() {
       const music = kit();
@@ -124,14 +170,14 @@ window.appleamp ??= (() => {
     sound() {
       const node = analyser();
       if (!node) return { bars: [], wave: [] };
-      const levels = new Float32Array(node.frequencyBinCount), samples = new Float32Array(node.fftSize);
-      node.getFloatFrequencyData(levels);
+      const spectrum = new Float32Array(node.frequencyBinCount), samples = new Float32Array(node.fftSize);
+      node.getFloatFrequencyData(spectrum);
       node.getFloatTimeDomainData(samples);
       const width = context.sampleRate / node.fftSize;
       const bars = Array.from({ length: BARS }, (_, bar) => {
         const low = Math.max(1, Math.floor(edge(bar) / width));
         const high = Math.max(low + 1, Math.floor(edge(bar + 1) / width));
-        const loudest = Math.max(...levels.subarray(low, high));
+        const loudest = Math.max(...spectrum.subarray(low, high));
         // The browser reports a full-scale tone as about -13.5 dB. Show the 50 dB below -23.5.
         return Math.round(Math.min(Math.max((loudest + 73.5) / 50, 0), 1) * HEIGHT * 10) / 10;
       });

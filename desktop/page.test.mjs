@@ -6,7 +6,8 @@ import vm from 'node:vm';
 const code = readFileSync(new URL('page.js', import.meta.url), 'utf8');
 
 function world() {
-  const audio = {};
+  const audios = [{ paused: true }, { paused: false }];
+  const nodes = [];
   const albums = Array.from({ length: 230 }, (_, i) => ({
     id: `l.${i}`, attributes: { name: `Album ${i}`, artistName: 'X', inFavorites: i === 120 },
   }));
@@ -29,6 +30,17 @@ function world() {
   class AudioContext {
     sampleRate = 48000;
     destination = {};
+    currentTime = 0;
+    node(kind, more = {}) {
+      const param = () => ({ value: 0, setTargetAtTime(value) { this.value = value; } });
+      const made = { kind, gain: param(), frequency: param(), Q: param(), connect: (x) => x, ...more };
+      nodes.push(made);
+      return made;
+    }
+    createGain() { return this.node('gain'); }
+    createBiquadFilter() { return this.node('band'); }
+    createChannelSplitter() { return this.node('split'); }
+    createChannelMerger() { return this.node('merge'); }
     createAnalyser() {
       return {
         get frequencyBinCount() { return this.fftSize / 2; },
@@ -43,10 +55,10 @@ function world() {
       return { connect: (x) => x };
     }
   }
-  const page = vm.createContext({ MusicKit: { getInstance: () => kit }, document: { querySelector: () => audio }, AudioContext });
+  const page = vm.createContext({ MusicKit: { getInstance: () => kit }, document: { querySelectorAll: () => audios }, AudioContext });
   page.window = page;
   const call = async (f) => JSON.parse(await vm.runInContext(`${code}\n(async () => JSON.stringify(await appleamp.${f} ?? null))()`, page));
-  return { kit, call };
+  return { kit, call, nodes };
 }
 
 test('albums arrive complete and in order', async () => {
@@ -102,4 +114,16 @@ test('a 1 kHz tone lights one bar', async () => {
   assert.deepEqual(bars.map((b, i) => (b ? i : -1)).filter((i) => i >= 0), [9]);
   assert.equal(bars[9], 16);
   assert.equal(wave.length, 76);
+});
+
+test('the tone reaches every audio element, old and new', async () => {
+  const { call, nodes } = world();
+  await call('tone([-6,12,0,0,0,0,0,0,0,0,3], 50)');
+  await call('sound()');
+  const values = (kind) => nodes.filter((n) => n.kind === kind).map((n) => Math.round(n.gain.value * 100) / 100);
+  assert.deepEqual(values('gain'), [0.5, 0.5, 1, 0.5, 0.5, 1], 'preamp, left and right of two elements');
+  assert.deepEqual(values('band'), [12, 0, 0, 0, 0, 0, 0, 0, 0, 3, 12, 0, 0, 0, 0, 0, 0, 0, 0, 3]);
+  await call('tone([0,0,0,0,0,0,0,0,0,0,0], -100)');
+  assert.deepEqual(values('gain'), [1, 1, 0, 1, 1, 0]);
+  assert.deepEqual(new Set(values('band')), new Set([0]));
 });

@@ -64,6 +64,7 @@ type player struct {
 
 	playlists []playlist
 	tracks    []track
+	tone      tone
 }
 
 func newPlayer() *player {
@@ -149,6 +150,21 @@ func (p *player) toggleShuffle() {
 func (p *player) cycleRepeat() {
 	mode := map[int]int{0: 2, 2: 1, 1: 0}[p.snapshot().Repeat]
 	p.change(fmt.Sprintf("repeat(%d)", mode), func(s *status) { s.Repeat = mode })
+}
+
+func (p *player) currentTone() tone {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tone
+}
+
+// changeTone also works before Chrome is ready, because serve sends the tone at the start.
+func (p *player) changeTone(edit func(*tone)) {
+	p.mu.Lock()
+	edit(&p.tone)
+	command := p.tone.command()
+	p.mu.Unlock()
+	p.change(command, nil)
 }
 
 func (p *player) changeCount() int {

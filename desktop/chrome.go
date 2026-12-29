@@ -124,6 +124,7 @@ func (c *chrome) serve(parent context.Context) error {
 	c.player.say("")
 	c.player.setReady(true)
 	defer c.player.setReady(false)
+	c.execute(c.player.currentTone().command())
 	session, end := context.WithCancel(parent)
 	defer end()
 	go c.loadLibrary()

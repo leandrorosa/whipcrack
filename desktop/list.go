@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"log"
 )
 
 const (
@@ -58,7 +57,7 @@ func (a *app) listControls() []control {
 		return func() { a.openMenu(a.list, x, height-12, a.sourceMenu()) }
 	}
 	list := []control{
-		{id: "list-close", area: box(width-11, 3, 9, 9), click: a.toggleList},
+		{id: "list-close", area: box(width-11, 3, 9, 9), click: func() { a.toggle(a.list) }},
 		{id: "list-scroll", area: box(width-16, 20, 10, height-58), dragY: func(y float32) {
 			extra := len(a.player.currentTracks()) - a.listRows()
 			a.scrollList(int((y - 20 - 9) / float32(height-76) * float32(extra)))
@@ -93,20 +92,6 @@ func (a *app) clickList(at image.Point, clicks uint8) bool {
 		a.player.jump(index)
 	}
 	return true
-}
-
-func (a *app) toggleList() {
-	a.settings.HideList = !a.settings.HideList
-	var err error
-	if a.settings.HideList {
-		err = a.list.screen.window.Hide()
-	} else {
-		a.rows.shown = listState{}
-		err = a.list.screen.window.Show()
-	}
-	if err != nil {
-		log.Print("playlist window: ", err)
-	}
 }
 
 // followQueue starts over for a new queue, and scrolls to a song when it starts.
