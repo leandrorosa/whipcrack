@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Zyko0/go-sdl3/bin/binsdl"
@@ -69,7 +70,8 @@ func run() error {
 	}
 	defer a.close()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	// Without a clean end, Chrome would keep running without a window.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	backend := &chrome{player: p, dir: dir, raise: func() { a.raises <- struct{}{} }}
 	done := make(chan struct{})

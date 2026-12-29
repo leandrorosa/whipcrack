@@ -4,14 +4,14 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 	"time"
 
-	"github.com/chromedp/cdproto/browser"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -19,17 +19,33 @@ import (
 //go:embed page.js
 var pageJS string
 
-// chrome plays Apple Music in the web player of a hidden Chrome window.
+// chrome plays Apple Music in the web player of a Chrome without a window.
 type chrome struct {
 	player *player
 	dir    string
-	// raise brings our window back after Chrome took the focus.
+	// raise brings our window back after the sign-in.
 	raise func()
 	ctx   context.Context
 }
 
+var errSignedOut = errors.New("not signed in to Apple Music")
+
 // run returns when parent ends or Chrome closes.
 func (c *chrome) run(parent context.Context) error {
+	err := c.session(parent, false)
+	for errors.Is(err, errSignedOut) {
+		if err = c.session(parent, true); err == nil {
+			c.raise()
+			err = c.session(parent, false)
+		}
+	}
+	return err
+}
+
+// session plays music in a Chrome without a window. With window set, it shows
+// Chrome instead, and ends when the user has signed in. It works on a copy of c,
+// so that work left over from one Chrome never reaches the next.
+func (c chrome) session(parent context.Context, window bool) error {
 	profile := filepath.Join(c.dir, "chrome")
 	if err := os.MkdirAll(profile, 0o700); err != nil {
 		return err
@@ -39,13 +55,15 @@ func (c *chrome) run(parent context.Context) error {
 		chromedp.NoDefaultBrowserCheck,
 		chromedp.UserDataDir(profile),
 		chromedp.WindowSize(1000, 700),
-		chromedp.Flag("window-position", "-32000,-32000"),
+		chromedp.Flag("window-position", "80,80"),
 		chromedp.Flag("autoplay-policy", "no-user-gesture-required"),
 		chromedp.Flag("hide-crash-restore-bubble", true),
-		// The page must keep running at full speed behind other windows.
 		chromedp.Flag("disable-background-timer-throttling", true),
-		chromedp.Flag("disable-backgrounding-occluded-windows", true),
 		chromedp.Flag("disable-renderer-backgrounding", true),
+	}
+	if !window {
+		// The old headless mode has no copy protection, so Apple Music needs the new one.
+		options = append(options, chromedp.Flag("headless", "new"))
 	}
 	if path := os.Getenv("WHIPCRACK_CHROME"); path != "" {
 		options = append(options, chromedp.ExecPath(path))
@@ -58,16 +76,20 @@ func (c *chrome) run(parent context.Context) error {
 	defer cancel()
 	c.ctx = ctx
 	if err := chromedp.Run(ctx, chromedp.Navigate("https://music.apple.com/")); err != nil {
+		if text := err.Error(); strings.Contains(text, "SingletonLock") || strings.Contains(text, "existing browser session") {
+			return errors.New("Whipcrack is already running. Quit it and start again")
+		}
 		return fmt.Errorf("Chrome did not start: %w", err)
 	}
 	defer c.close()
-	if err := c.move(false); err != nil {
-		return err
-	}
-	c.raise()
 
+	if window {
+		c.player.say("Sign in to Apple Music in the Chrome window")
+		return c.waitForSignIn(parent, time.Hour)
+	}
 	for {
-		if err := c.signIn(parent); err != nil {
+		c.player.say("Connecting to Apple Music...")
+		if err := c.waitForSignIn(parent, 12*time.Second); err != nil {
 			return err
 		}
 		if err := c.serve(parent); err != nil {
@@ -84,36 +106,20 @@ func (c *chrome) close() {
 	}
 }
 
-// signIn waits for a session and shows the Chrome window when there is none.
-func (c *chrome) signIn(parent context.Context) error {
-	c.player.say("Connecting to Apple Music...")
-	started, shown := time.Now(), false
-	for {
+func (c *chrome) waitForSignIn(parent context.Context, limit time.Duration) error {
+	for started := time.Now(); time.Since(started) < limit; {
 		var authorized bool
 		// The page reloads during sign-in, so an error only means "not yet".
 		err := chromedp.Run(c.ctx, chromedp.Evaluate(
 			`!!window.MusicKit && (() => { try { return MusicKit.getInstance().isAuthorized } catch { return false } })()`, &authorized))
 		if err == nil && authorized {
-			break
-		}
-		if !shown && time.Since(started) > 12*time.Second {
-			shown = true
-			c.player.say("Sign in to Apple Music in the Chrome window")
-			if err := c.move(true); err != nil {
-				return err
-			}
+			return nil
 		}
 		if err := c.sleep(parent, 500*time.Millisecond); err != nil {
 			return err
 		}
 	}
-	if shown {
-		if err := c.move(false); err != nil {
-			return err
-		}
-		c.raise()
-	}
-	return nil
+	return errSignedOut
 }
 
 // serve runs commands and polls until the session ends.
@@ -252,29 +258,4 @@ func (c *chrome) call(limit time.Duration, function string, answer any) error {
 		return nil
 	}
 	return json.Unmarshal([]byte(text), answer)
-}
-
-// move shows the Chrome window or puts it off screen. It never minimizes the
-// window, because Apple's player does not load tracks in a hidden page.
-func (c *chrome) move(visible bool) error {
-	bounds := &browser.Bounds{Left: -32000, Top: -32000, Width: 1000, Height: 700, WindowState: browser.WindowStateNormal}
-	if visible {
-		bounds.Left, bounds.Top = 80, 80
-	} else if runtime.GOOS == "darwin" {
-		// macOS keeps a corner on screen. The bottom left shows the least.
-		bounds.Top = 32000
-	}
-	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
-	defer cancel()
-	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		id, _, err := browser.GetWindowForTarget().Do(ctx)
-		if err != nil {
-			return err
-		}
-		return browser.SetWindowBounds(id, bounds).Do(ctx)
-	}))
-	if err != nil {
-		return fmt.Errorf("move the Chrome window: %w", err)
-	}
-	return nil
 }

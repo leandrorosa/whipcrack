@@ -29,7 +29,7 @@ xattr -dr com.apple.quarantine Whipcrack.app
 
 ## Use
 
-At the first start, sign in to Apple Music in the Chrome window that opens. Whipcrack then moves that window off screen and plays through it.
+At the first start, sign in to Apple Music in the Chrome window that opens. After that, Chrome plays without a window.
 
 Right-click a window for the menu. Drop a `.wsz` file on a window to load a skin.
 
