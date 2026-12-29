@@ -17,6 +17,9 @@ import (
 	"github.com/Zyko0/go-sdl3/sdl"
 )
 
+// GoReleaser sets the version of a release.
+var version = "dev"
+
 func init() {
 	// SDL must stay on the first thread.
 	runtime.LockOSThread()
@@ -39,7 +42,7 @@ func run() error {
 	}
 
 	defer binsdl.Load().Unload()
-	if err := sdl.SetAppMetadata("AppleAmp", "0.2.0", "com.github.leandrorosa.appleamp.desktop"); err != nil {
+	if err := sdl.SetAppMetadata("AppleAmp", version, "com.github.leandrorosa.appleamp.desktop"); err != nil {
 		return err
 	}
 	// Clicking a button should work even when another app has the focus.

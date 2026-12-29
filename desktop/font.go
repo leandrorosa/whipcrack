@@ -3,6 +3,7 @@ package main
 import (
 	"image"
 	"image/color"
+	"os"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/goregular"
@@ -18,7 +19,28 @@ type typeface struct {
 	face  font.Face
 }
 
+// Winamp's playlist uses Arial. Its license does not let us ship it, so look for
+// it here. Liberation Sans has the same widths.
+var fontFiles = []string{
+	"/System/Library/Fonts/Supplemental/Arial.ttf",
+	`C:\Windows\Fonts\arial.ttf`,
+	"/usr/share/fonts/truetype/msttcorefonts/Arial.ttf",
+	"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+	"/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+}
+
 func newTypeface() (*typeface, error) {
+	for _, file := range fontFiles {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		if parsed, err := opentype.Parse(content); err == nil {
+			return &typeface{font: parsed}, nil
+		}
+	}
 	parsed, err := opentype.Parse(goregular.TTF)
 	return &typeface{font: parsed}, err
 }
@@ -32,7 +54,7 @@ func (t *typeface) use(scale float32) error {
 	if scale < 2 {
 		hinting = font.HintingFull
 	}
-	face, err := opentype.NewFace(t.font, &opentype.FaceOptions{Size: float64(9.5 * scale), DPI: 72, Hinting: hinting})
+	face, err := opentype.NewFace(t.font, &opentype.FaceOptions{Size: float64(10 * scale), DPI: 72, Hinting: hinting})
 	if err != nil {
 		return err
 	}

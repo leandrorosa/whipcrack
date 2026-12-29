@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AppleAmp
+Comment=Play Apple Music in a Winamp 2 window
+Exec=appleamp
+Icon=appleamp
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=com.github.leandrorosa.appleamp.desktop

@@ -109,6 +109,9 @@ func (a *app) newPane(title string, width, height int, controls func() []control
 	if err != nil {
 		return nil, fmt.Errorf("%s window: %w", title, err)
 	}
+	if err := setIcon(window); err != nil {
+		log.Print("icon: ", err)
+	}
 	p := &pane{width: width, height: height, controls: controls, hidden: hidden}
 	if p.id, err = window.ID(); err != nil {
 		return nil, err

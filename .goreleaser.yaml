@@ -1,0 +1,87 @@
+version: 2
+project_name: appleamp
+
+gomod:
+  dir: desktop
+
+before:
+  hooks:
+    - mkdir -p build
+    - sh -c 'sed "s/VERSION/{{ .Version }}/" desktop/package/Info.plist > build/Info.plist'
+
+builds:
+  - id: macos
+    dir: desktop
+    # The path makes an app bundle. The app_bundles section needs GoReleaser Pro.
+    binary: AppleAmp Desktop.app/Contents/MacOS/appleamp
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    targets: [darwin_arm64, darwin_amd64]
+  - id: linux
+    dir: desktop
+    binary: appleamp
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    targets: [linux_amd64]
+  - id: windows
+    dir: desktop
+    binary: AppleAmp
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    # windowsgui keeps the console window away.
+    ldflags: ["-s -w -H=windowsgui -X main.version={{ .Version }}"]
+    targets: [windows_amd64]
+
+archives:
+  - id: macos
+    ids: [macos]
+    formats: [zip]
+    name_template: "appleamp_{{ .Version }}_macos_{{ .Arch }}"
+    files:
+      - src: build/Info.plist
+        dst: AppleAmp Desktop.app/Contents
+        strip_parent: true
+      - src: desktop/package/icon.icns
+        dst: AppleAmp Desktop.app/Contents/Resources
+        strip_parent: true
+  - id: linux
+    ids: [linux]
+    formats: [tar.gz]
+    wrap_in_directory: true
+    name_template: "appleamp_{{ .Version }}_linux_{{ .Arch }}"
+    files:
+      - src: desktop/package/appleamp.desktop
+        strip_parent: true
+      - src: desktop/package/icon.png
+        dst: appleamp.png
+  - id: windows
+    ids: [windows]
+    formats: [zip]
+    name_template: "appleamp_{{ .Version }}_windows_{{ .Arch }}"
+    files: [none*]
+
+homebrew_casks:
+  - name: appleamp
+    ids: [macos]
+    repository:
+      owner: leandrorosa
+      name: homebrew-tap
+      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/leandrorosa/appleamp
+    description: Play Apple Music in a Winamp 2 window
+    # A tag like v0.3.0-rc1 makes a release to test, without touching the cask.
+    skip_upload: auto
+    caveats: AppleAmp needs Google Chrome and an Apple Music subscription.
+    binaries: ["#{appdir}/AppleAmp Desktop.app/Contents/MacOS/appleamp"]
+    custom_block: |
+      app "AppleAmp Desktop.app"
+    hooks:
+      post:
+        # The app has no Apple signature, so macOS would refuse to open it.
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .AppDir }}/AppleAmp Desktop.app"]
+
+release:
+  prerelease: auto

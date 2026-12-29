@@ -21,6 +21,9 @@ import (
 //go:embed builtin.wsz
 var builtinSkin []byte
 
+//go:embed package/icon.png
+var iconPNG []byte
+
 var sheetNames = []string{
 	"main", "titlebar", "cbuttons", "numbers", "playpaus", "posbar", "monoster", "shufrep", "text", "volume", "balance", "eqmain", "pledit",
 }

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"image"
+	"image/png"
 
 	"github.com/Zyko0/go-sdl3/sdl"
 )
@@ -77,6 +79,22 @@ func (s *screen) scale(zoom float32) float32 {
 		return zoom
 	}
 	return zoom * density
+}
+
+// setIcon also gives the app its icon in the Dock when it runs without a bundle.
+func setIcon(window *sdl.Window) error {
+	decoded, err := png.Decode(bytes.NewReader(iconPNG))
+	if err != nil {
+		return err
+	}
+	picture := decoded.(*image.NRGBA)
+	size := picture.Bounds().Size()
+	icon, err := sdl.CreateSurfaceFrom(size.X, size.Y, sdl.PIXELFORMAT_RGBA32, picture.Pix, picture.Stride)
+	if err != nil {
+		return err
+	}
+	defer icon.Destroy()
+	return window.SetIcon(icon)
 }
 
 func (s *screen) destroy() {
